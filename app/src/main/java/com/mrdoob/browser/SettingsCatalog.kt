@@ -122,6 +122,8 @@ object SettingsCatalog {
 
         SettingMeta("dev_master_stop", "Developer tools", "Turn console, detection, tracking and protection on or off (network logging stays)", SettingsCategory.DEVELOPER,
             listOf("stop", "disable", "off", "devtools", "master switch", "pause")),
+        SettingMeta("dev_network_stop", "Network logging and HAR recording", "Shown when Developer tools are off: turn network logging and HAR recording off too", SettingsCategory.DEVELOPER,
+            listOf("network", "har", "stop", "disable", "off", "logs", "recording")),
         SettingMeta("dev_keep_console", "Preserve console log", "Keep console messages when the page navigates or reloads", SettingsCategory.DEVELOPER,
             listOf("keep console", "persist logs")),
         SettingMeta("dev_timestamps", "Console timestamps", "Show the time each console message arrived", SettingsCategory.DEVELOPER,

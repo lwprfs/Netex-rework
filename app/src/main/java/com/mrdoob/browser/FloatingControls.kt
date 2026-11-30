@@ -303,7 +303,7 @@ class FloatingControls(
             }
             State.IDLE -> if (showRecord) {
                 out += Tile(R.drawable.ic_play, "Record", R.color.nx_ok, true, collapse {
-                    if (DevToolsPrefs.isStopped()) android.widget.Toast.makeText(context, "Developer tools are off. Turn them on in Settings > Developer Tools.", android.widget.Toast.LENGTH_LONG).show()
+                    if (DevToolsPrefs.isNetworkStopped()) android.widget.Toast.makeText(context, "Network logging is off. Turn it on in Settings > Developer Tools.", android.widget.Toast.LENGTH_LONG).show()
                     else { HarRecorder.start(); onHarState(State.RECORDING) }
                 })
             }

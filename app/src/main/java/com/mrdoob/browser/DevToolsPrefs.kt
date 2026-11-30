@@ -160,11 +160,20 @@ object DevToolsPrefs {
         Flag.REC_PROTECT, Flag.ANTI_DETECT
     )
 
+    /** Flags that network logging and HAR recording depend on. They keep their saved value while Developer tools are off. */
+    private val NETWORK_CAPTURE: Set<Flag> = setOf(
+        Flag.PRESERVE_NAV, Flag.PRESERVE_RELOAD, Flag.PRESERVE_REDIRECT, Flag.PRESERVE_CONTEXT,
+        Flag.PRESERVE_FAILED, Flag.PRESERVE_DOCS,
+        Flag.REC_CONTINUOUS, Flag.REC_DOCS, Flag.REC_REDIRECTS, Flag.REC_FAILED, Flag.REC_TIMING,
+        Flag.NAV_TRACKING
+    )
+
     fun siteScoped(flag: Flag): Boolean = flag.perSite || flag in COMPAT_BUNDLE
 
     private const val PREFS = "netex_devtools"
     private const val KEY_SITES = "sites_v1"
     private const val KEY_STOPPED = "tools_stopped"
+    private const val KEY_NETWORK_OFF = "network_stopped"
     private const val LEGACY_KEEP_NETWORK = "keep_network"
     private const val MAX_SITES = 200
     private const val MAX_SESSION_HOSTS = 200
@@ -180,6 +189,25 @@ object DevToolsPrefs {
 
     fun isStopped(): Boolean = stoppedCache
 
+    /** Second switch, only meaningful while Developer tools are off. Default false: network logging keeps working. */
+    @Volatile private var networkOffCache = false
+
+    /** Saved choice of the "Network logging and HAR recording" switch (true = turned off). */
+    fun networkOffChoice(): Boolean = networkOffCache
+
+    /** True when network logging and HAR recording are actually stopped: Developer tools off AND the network switch off. */
+    fun isNetworkStopped(): Boolean = stoppedCache && networkOffCache
+
+    fun setNetworkOff(off: Boolean) {
+        val changed = networkOffCache != off
+        networkOffCache = off
+        prefs?.edit()?.putBoolean(KEY_NETWORK_OFF, off)?.apply()
+        if (off && stoppedCache && changed) {
+            try { HarRecorder.stop() } catch (_: Exception) {  }
+        }
+        if (changed) bump()
+    }
+
     /**
      * Manual stop for everything that belongs to Developer Tools: the panel, console and network capture, HAR recording,
      * navigation tracking, detection and automatic protection. Persisted until the user turns it back on.
@@ -188,6 +216,9 @@ object DevToolsPrefs {
         val changed = stoppedCache != stop
         stoppedCache = stop
         prefs?.edit()?.putBoolean(KEY_STOPPED, stop)?.apply()
+        if (stop && networkOffCache && changed) {
+            try { HarRecorder.stop() } catch (_: Exception) {  }
+        }
         if (changed) bump()
     }
 
@@ -207,6 +238,7 @@ object DevToolsPrefs {
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         stoppedCache = prefs?.getBoolean(KEY_STOPPED, false) ?: false
+        networkOffCache = prefs?.getBoolean(KEY_NETWORK_OFF, false) ?: false
         loadSites()
     }
 
@@ -214,7 +246,8 @@ object DevToolsPrefs {
 
     fun on(flag: Flag, host: String? = currentHost): Boolean {
         val h = host?.removePrefix("www.")
-        if (stoppedCache || !masterOn(h)) {
+        if (stoppedCache) return if (flag in NETWORK_CAPTURE && !networkOffCache) global(flag) else false
+        if (!masterOn(h)) {
             return when (flag) {
                 Flag.PRESERVE_NAV, Flag.PRESERVE_RELOAD, Flag.PRESERVE_REDIRECT, Flag.PRESERVE_CONTEXT,
                 Flag.PRESERVE_FAILED, Flag.PRESERVE_DOCS -> global(flag)

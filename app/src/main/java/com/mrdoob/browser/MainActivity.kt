@@ -740,7 +740,7 @@ class MainActivity : AppCompatActivity() {
                     DevToolsPrefs.revision.collect {
                         val stopped = DevToolsPrefs.isStopped()
                         binding.navDevtools.alpha = if (stopped) 0.4f else 1f
-                        if (stopped && isPanelOpen()) animatePanelTo(0)
+                        if (stopped && isPanelOpen() && (DevToolsPrefs.isNetworkStopped() || currentTab != PanelRenderer.Tab.NETWORK)) animatePanelTo(0)
                         if (wasStopped && !stopped) {
                             Toast.makeText(this@MainActivity, "Developer tools on. Reload the page to start capturing.", Toast.LENGTH_LONG).show()
                         }
@@ -1758,12 +1758,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun togglePanel() {
         if (isPanelOpen()) animatePanelTo(0)
+        else if (DevToolsPrefs.isNetworkStopped()) showToolsStopped()
         else if (DevToolsPrefs.isStopped()) openPanelTab(PanelRenderer.Tab.NETWORK)
         else animatePanelTo(minOf(maxPanelHeight(), (binding.root.height * 0.5f).toInt()))
     }
 
     private fun openPanelTab(tab: PanelRenderer.Tab) {
-        if (DevToolsPrefs.isStopped() && tab != PanelRenderer.Tab.NETWORK) { showToolsStopped(); return }
+        if (DevToolsPrefs.isStopped() && (tab != PanelRenderer.Tab.NETWORK || DevToolsPrefs.isNetworkStopped())) { showToolsStopped(); return }
         if (!isPanelOpen()) animatePanelTo(minOf(maxPanelHeight(), (binding.root.height * 0.5f).toInt()))
         binding.panelTabs.getTabAt(tab.ordinal)?.select()
     }

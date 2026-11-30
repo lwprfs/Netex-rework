@@ -13,7 +13,7 @@ class NetexApp : Application() {
         BrowserPrefs.primeNavigationConfirmation(this)
         ProtectionEngine.init(this)
 
-        if (!DevToolsPrefs.isStopped() && DevToolsPrefs.global(DevToolsPrefs.Flag.PRESERVE_RESTART)) {
+        if (!DevToolsPrefs.isNetworkStopped() && DevToolsPrefs.global(DevToolsPrefs.Flag.PRESERVE_RESTART)) {
             thread(name = "netex-restore", isDaemon = true) {
                 NavigationTracker.restore(this)
                 NetworkLog.restore(this)

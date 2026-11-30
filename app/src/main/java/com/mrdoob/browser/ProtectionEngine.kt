@@ -398,4 +398,7 @@ class DevToolsFlag {
 
     @JavascriptInterface
     fun stopped(): Boolean = DevToolsPrefs.isStopped()
+
+    @JavascriptInterface
+    fun networkStopped(): Boolean = DevToolsPrefs.isNetworkStopped()
 }

@@ -17,6 +17,7 @@ class NetworkBridge(
         val type = obj.optString("type")
         // Network records, navigation confirmation and form holds keep working; detection signals do not.
         if (DevToolsPrefs.isStopped() && (type == "hello" || type == "devtools-signal")) return
+        if (DevToolsPrefs.isNetworkStopped() && (type == "" || type == "blob-response")) return
         when (type) {
             "blob-response" -> onBlobResponse(obj.optString("requestId"), obj.optString("body"))
             "hello" -> ProtectionEngine.onBridgeHello(obj.optBoolean("top", true))

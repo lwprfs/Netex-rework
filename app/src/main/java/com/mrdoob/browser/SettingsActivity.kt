@@ -627,7 +627,14 @@ class SettingsActivity : AppCompatActivity() {
             if (DevToolsPrefs.isStopped()) "Off. Console, detection, navigation tracking and protection are stopped. Network logging and HAR recording still work."
             else "On. Turn off to stop the console, anti-debug detection, navigation tracking and protection. Network logging and HAR recording keep working.",
             { !DevToolsPrefs.isStopped() }, { on -> DevToolsPrefs.setStopped(!on); refresh() })
-        hint("Off keeps only the network side: requests are still logged and HAR can still be recorded. Turn it back on and reload the page to get the console and protection again.")
+        if (DevToolsPrefs.isStopped()) {
+            val net = card()
+            switchRow(net, "dev_network_stop", R.drawable.ic_network, "Network logging and HAR recording",
+                if (DevToolsPrefs.networkOffChoice()) "Off. Requests are not logged and HAR cannot be recorded. Reload the page after turning it on."
+                else "On (default). Requests are still logged and HAR can still be recorded while Developer tools are off.",
+                { !DevToolsPrefs.networkOffChoice() }, { on -> DevToolsPrefs.setNetworkOff(!on); refresh() })
+        }
+        hint("With Developer tools off, network logging and HAR recording keep working unless you turn them off here too. Turn Developer tools back on and reload the page to get the console and protection again.")
 
         section("Logs")
         val card = card()
