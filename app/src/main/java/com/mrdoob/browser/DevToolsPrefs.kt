@@ -188,9 +188,6 @@ object DevToolsPrefs {
         val changed = stoppedCache != stop
         stoppedCache = stop
         prefs?.edit()?.putBoolean(KEY_STOPPED, stop)?.apply()
-        if (stop && changed) {
-            try { HarRecorder.stop() } catch (_: Exception) {  }
-        }
         if (changed) bump()
     }
 
@@ -216,9 +213,8 @@ object DevToolsPrefs {
     fun siteKey(url: String?): String? = NavigationGuard.hostOf(url)?.removePrefix("www.")
 
     fun on(flag: Flag, host: String? = currentHost): Boolean {
-        if (stoppedCache) return false
         val h = host?.removePrefix("www.")
-        if (!masterOn(h)) {
+        if (stoppedCache || !masterOn(h)) {
             return when (flag) {
                 Flag.PRESERVE_NAV, Flag.PRESERVE_RELOAD, Flag.PRESERVE_REDIRECT, Flag.PRESERVE_CONTEXT,
                 Flag.PRESERVE_FAILED, Flag.PRESERVE_DOCS -> global(flag)

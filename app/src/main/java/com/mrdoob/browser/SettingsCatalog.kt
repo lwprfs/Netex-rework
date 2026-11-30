@@ -120,7 +120,7 @@ object SettingsCatalog {
         SettingMeta("privacy_clear_cookies", "Clear all cookies", "Signs you out of every site", SettingsCategory.PRIVACY,
             listOf("cookies", "sign out", "log out", "delete cookies")),
 
-        SettingMeta("dev_master_stop", "Developer tools", "Turn all developer tools on or off: panel, console, network log, HAR recording, tracking", SettingsCategory.DEVELOPER,
+        SettingMeta("dev_master_stop", "Developer tools", "Turn console, detection, tracking and protection on or off (network logging stays)", SettingsCategory.DEVELOPER,
             listOf("stop", "disable", "off", "devtools", "master switch", "pause")),
         SettingMeta("dev_keep_console", "Preserve console log", "Keep console messages when the page navigates or reloads", SettingsCategory.DEVELOPER,
             listOf("keep console", "persist logs")),

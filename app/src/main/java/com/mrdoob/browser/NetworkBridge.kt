@@ -15,8 +15,8 @@ class NetworkBridge(
 
     override fun onMessage(obj: JSONObject) {
         val type = obj.optString("type")
-        // Navigation confirmation is not a developer tool; everything else here is.
-        if (DevToolsPrefs.isStopped() && type != "nav-hint" && type != "nav-form") return
+        // Network records, navigation confirmation and form holds keep working; detection signals do not.
+        if (DevToolsPrefs.isStopped() && (type == "hello" || type == "devtools-signal")) return
         when (type) {
             "blob-response" -> onBlobResponse(obj.optString("requestId"), obj.optString("body"))
             "hello" -> ProtectionEngine.onBridgeHello(obj.optBoolean("top", true))

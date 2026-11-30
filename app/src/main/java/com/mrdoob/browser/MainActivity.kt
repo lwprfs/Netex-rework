@@ -1758,13 +1758,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun togglePanel() {
         if (isPanelOpen()) animatePanelTo(0)
-        else if (DevToolsPrefs.isStopped()) showToolsStopped()
+        else if (DevToolsPrefs.isStopped()) openPanelTab(PanelRenderer.Tab.NETWORK)
         else animatePanelTo(minOf(maxPanelHeight(), (binding.root.height * 0.5f).toInt()))
     }
 
     private fun openPanelTab(tab: PanelRenderer.Tab) {
-        if (DevToolsPrefs.isStopped()) { showToolsStopped(); return }
-        if (!isPanelOpen()) togglePanel()
+        if (DevToolsPrefs.isStopped() && tab != PanelRenderer.Tab.NETWORK) { showToolsStopped(); return }
+        if (!isPanelOpen()) animatePanelTo(minOf(maxPanelHeight(), (binding.root.height * 0.5f).toInt()))
         binding.panelTabs.getTabAt(tab.ordinal)?.select()
     }
 
