@@ -81,6 +81,7 @@ object HarRecorder {
     }
 
     fun start() {
+        if (DevToolsPrefs.isStopped()) return
         synchronized(lock) {
             resetSession()
             state = State.RECORDING
@@ -289,7 +290,7 @@ object HarRecorder {
     }
 
     fun onRecord(raw: NetworkLog.Record) {
-        if (state == State.IDLE) return
+        if (state == State.IDLE || DevToolsPrefs.isStopped()) return
         synchronized(lock) {
             val record = prepare(raw) ?: return
             val key = record.requestId ?: "n${seq++}"

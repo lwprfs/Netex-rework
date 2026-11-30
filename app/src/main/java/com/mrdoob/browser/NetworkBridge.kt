@@ -14,7 +14,10 @@ class NetworkBridge(
     }
 
     override fun onMessage(obj: JSONObject) {
-        when (obj.optString("type")) {
+        val type = obj.optString("type")
+        // Navigation confirmation is not a developer tool; everything else here is.
+        if (DevToolsPrefs.isStopped() && type != "nav-hint" && type != "nav-form") return
+        when (type) {
             "blob-response" -> onBlobResponse(obj.optString("requestId"), obj.optString("body"))
             "hello" -> ProtectionEngine.onBridgeHello(obj.optBoolean("top", true))
             "nav-hint" -> NavConfirm.onHint(obj)

@@ -395,4 +395,7 @@ class DevToolsFlag {
 
     @JavascriptInterface
     fun panelOpen(): Boolean = ProtectionEngine.panelOpen
+
+    @JavascriptInterface
+    fun stopped(): Boolean = DevToolsPrefs.isStopped()
 }

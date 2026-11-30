@@ -64,7 +64,7 @@ object DevToolsEvents {
         reason: String,
         actions: List<String> = emptyList()
     ) {
-        if (!DevToolsPrefs.on(DevToolsPrefs.Flag.EVENT_LOG, null)) return
+        if (DevToolsPrefs.isStopped() || !DevToolsPrefs.on(DevToolsPrefs.Flag.EVENT_LOG, null)) return
         val u = (url ?: "").take(500)
         synchronized(lock) {
             val now = System.currentTimeMillis()

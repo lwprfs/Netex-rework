@@ -164,6 +164,7 @@ object DevToolsPrefs {
 
     private const val PREFS = "netex_devtools"
     private const val KEY_SITES = "sites_v1"
+    private const val KEY_STOPPED = "tools_stopped"
     private const val LEGACY_KEEP_NETWORK = "keep_network"
     private const val MAX_SITES = 200
     private const val MAX_SESSION_HOSTS = 200
@@ -173,6 +174,25 @@ object DevToolsPrefs {
     @Volatile private var prefs: SharedPreferences? = null
 
     @Volatile var currentHost: String? = null
+
+    /** True while the user has switched Developer Tools off (Settings -> Developer Tools). Cached for WebView threads. */
+    @Volatile private var stoppedCache = false
+
+    fun isStopped(): Boolean = stoppedCache
+
+    /**
+     * Manual stop for everything that belongs to Developer Tools: the panel, console and network capture, HAR recording,
+     * navigation tracking, detection and automatic protection. Persisted until the user turns it back on.
+     */
+    fun setStopped(stop: Boolean) {
+        val changed = stoppedCache != stop
+        stoppedCache = stop
+        prefs?.edit()?.putBoolean(KEY_STOPPED, stop)?.apply()
+        if (stop && changed) {
+            try { HarRecorder.stop() } catch (_: Exception) {  }
+        }
+        if (changed) bump()
+    }
 
     private val sites = ConcurrentHashMap<String, Map<Flag, Boolean>>()
     private val session = ConcurrentHashMap<String, MutableSet<Flag>>()
@@ -189,12 +209,14 @@ object DevToolsPrefs {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        stoppedCache = prefs?.getBoolean(KEY_STOPPED, false) ?: false
         loadSites()
     }
 
     fun siteKey(url: String?): String? = NavigationGuard.hostOf(url)?.removePrefix("www.")
 
     fun on(flag: Flag, host: String? = currentHost): Boolean {
+        if (stoppedCache) return false
         val h = host?.removePrefix("www.")
         if (!masterOn(h)) {
             return when (flag) {

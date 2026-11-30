@@ -55,7 +55,10 @@ class HarSheet(
     }
 
     private fun wireControls() {
-        b.harStart.setOnClickListener { HarRecorder.start() }
+        b.harStart.setOnClickListener {
+            if (DevToolsPrefs.isStopped()) android.widget.Toast.makeText(activity, "Developer tools are off. Turn them on in Settings > Developer Tools.", android.widget.Toast.LENGTH_LONG).show()
+            else HarRecorder.start()
+        }
         b.harPause.setOnClickListener { HarRecorder.togglePause() }
         b.harStop.setOnClickListener { HarRecorder.stop() }
 

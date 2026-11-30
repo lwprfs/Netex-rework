@@ -711,7 +711,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleBridgeCheck(navId: Long, url: String?) {
-        if (navId == 0L || !BrowserPrefs.javaScriptEnabled(this) || !NavigationGuard.isWebUrl(url)) return
+        if (navId == 0L || DevToolsPrefs.isStopped() || !BrowserPrefs.javaScriptEnabled(this) || !NavigationGuard.isWebUrl(url)) return
         binding.webView.postDelayed({ ProtectionEngine.checkBridge(navId, url) }, 1500)
     }
 
@@ -735,6 +735,18 @@ class MainActivity : AppCompatActivity() {
                 }
                 launch { NavConfirm.forms.collect { handleFormAsk(it) } }
                 launch { HarRecorder.status.collect { pushHarStatus(it) } }
+                launch {
+                    var wasStopped = DevToolsPrefs.isStopped()
+                    DevToolsPrefs.revision.collect {
+                        val stopped = DevToolsPrefs.isStopped()
+                        binding.navDevtools.alpha = if (stopped) 0.4f else 1f
+                        if (stopped && isPanelOpen()) animatePanelTo(0)
+                        if (wasStopped && !stopped) {
+                            Toast.makeText(this@MainActivity, "Developer tools on. Reload the page to start capturing.", Toast.LENGTH_LONG).show()
+                        }
+                        wasStopped = stopped
+                    }
+                }
                 launch {
                     kotlinx.coroutines.flow.merge(
                         DevToolsPrefs.revision.map { 0 }, HarRecorder.status.map { 0 }, DevToolsEvents.revision.map { 0 }
@@ -1738,12 +1750,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun isPanelOpen(): Boolean = panelHeightPx() > 0
 
+    private fun showToolsStopped() {
+        com.google.android.material.snackbar.Snackbar.make(binding.root, "Developer tools are off", 5000)
+            .setAction("Turn on") { DevToolsPrefs.setStopped(false) }
+            .show()
+    }
+
     private fun togglePanel() {
         if (isPanelOpen()) animatePanelTo(0)
+        else if (DevToolsPrefs.isStopped()) showToolsStopped()
         else animatePanelTo(minOf(maxPanelHeight(), (binding.root.height * 0.5f).toInt()))
     }
 
     private fun openPanelTab(tab: PanelRenderer.Tab) {
+        if (DevToolsPrefs.isStopped()) { showToolsStopped(); return }
         if (!isPanelOpen()) togglePanel()
         binding.panelTabs.getTabAt(tab.ordinal)?.select()
     }

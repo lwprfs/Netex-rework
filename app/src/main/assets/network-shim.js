@@ -3,6 +3,7 @@
 // in window.__netex.blobs and only encoded to data: URLs lazily when
 // the panel asks via window.__netex.findBlob(requestId).
 (function () {
+  try { if (typeof AndroidDevTools !== 'undefined' && AndroidDevTools.stopped()) return; } catch (e) { /* bridge missing: carry on */ }
   var ns = window.__netex || (window.__netex = {});
   if (ns.installed) return;
   ns.installed = true;

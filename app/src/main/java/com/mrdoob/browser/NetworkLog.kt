@@ -89,6 +89,7 @@ object NetworkLog {
     fun snapshot(): List<Record> = synchronized(lock) { store.values.toList() }
 
     fun add(record: Record) {
+        if (DevToolsPrefs.isStopped()) return
         val r = stamp(record)
         var forHar: Record? = r
         val toEmit = synchronized(lock) {
@@ -105,6 +106,7 @@ object NetworkLog {
     }
 
     fun addHarOnly(record: Record) {
+        if (DevToolsPrefs.isStopped()) return
         HarRecorder.onRecord(stamp(record))
     }
 
@@ -174,6 +176,7 @@ object NetworkLog {
         requestHeaders: List<Pair<String, String>>, responseHeaders: List<Pair<String, String>>,
         isDocument: Boolean
     ) {
+        if (DevToolsPrefs.isStopped()) return
         val nav = if (navId != 0L) navId else NavigationTracker.navIdAt(System.currentTimeMillis())
         val startedAt = System.currentTimeMillis()
         fun applyPatch(id: String) {

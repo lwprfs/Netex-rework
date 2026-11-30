@@ -302,7 +302,10 @@ class FloatingControls(
                 out += Tile(R.drawable.ic_share, "Share HAR", R.color.nx_tertiary_container, false, collapse { host.shareHar() })
             }
             State.IDLE -> if (showRecord) {
-                out += Tile(R.drawable.ic_play, "Record", R.color.nx_ok, true, collapse { HarRecorder.start(); onHarState(State.RECORDING) })
+                out += Tile(R.drawable.ic_play, "Record", R.color.nx_ok, true, collapse {
+                    if (DevToolsPrefs.isStopped()) android.widget.Toast.makeText(context, "Developer tools are off. Turn them on in Settings > Developer Tools.", android.widget.Toast.LENGTH_LONG).show()
+                    else { HarRecorder.start(); onHarState(State.RECORDING) }
+                })
             }
         }
         if (BrowserPrefs.ITEM_RELOAD in items) out += Tile(R.drawable.ic_refresh, "Hard reload", R.color.nx_secondary_container, false, collapse { host.hardReload() })

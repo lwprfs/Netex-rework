@@ -621,6 +621,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun buildDevHub() {
+        section("Developer tools")
+        val master = card()
+        switchRow(master, "dev_master_stop", R.drawable.ic_code, "Developer tools",
+            if (DevToolsPrefs.isStopped()) "Off. The panel, console, network log, HAR recording, navigation tracking and protection are stopped."
+            else "On. Turn off to stop the panel, console, network log, HAR recording, navigation tracking and protection. Turn on and reload the page to capture again.",
+            { !DevToolsPrefs.isStopped() }, { on -> DevToolsPrefs.setStopped(!on); refresh() })
+        hint("Stopping also ends any HAR recording in progress (the data so far is kept). Navigation confirmation and request rules are separate and keep working.")
+
         section("Logs")
         val card = card()
         fun dev(key: String) = { BrowserPrefs.devFlag(this, key) }

@@ -3,6 +3,7 @@
 // so objects render Chrome-like (with class name + method preview) instead of
 // "[object Object]" or JSON.stringify dropping the methods.
 (function () {
+  try { if (typeof AndroidDevTools !== 'undefined' && AndroidDevTools.stopped()) return; } catch (e) { /* bridge missing: carry on */ }
   var ns = window.__netex || (window.__netex = {});
   if (ns.consoleEval) return;
 

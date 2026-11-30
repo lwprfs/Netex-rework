@@ -5,6 +5,7 @@
 //     a page-content-removal watcher, and (opt-in "advanced instrumentation") counting of debugger
 //     statements in dynamically created code. Nothing is patched unless instrumentation is on.
 (function () {
+  try { if (typeof AndroidDevTools !== 'undefined' && AndroidDevTools.stopped()) return; } catch (e) { /* bridge missing: carry on */ }
   var ns = window.__netex || (window.__netex = {});
   if (ns.probeInstalled) return;
   ns.probeInstalled = true;

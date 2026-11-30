@@ -27,6 +27,7 @@ object ConsoleLog {
     val events = _events.asSharedFlow()
 
     fun add(entry: Entry) {
+        if (DevToolsPrefs.isStopped()) return
         _events.tryEmit(Event.Added(entry))
     }
 
