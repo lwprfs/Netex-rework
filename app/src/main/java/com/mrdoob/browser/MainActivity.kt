@@ -26,6 +26,8 @@ import android.util.Patterns
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.inputmethod.EditorInfo
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
@@ -36,6 +38,7 @@ import android.webkit.WebStorage
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +59,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
 import com.mrdoob.browser.DevToolsPrefs.Flag
 import com.mrdoob.browser.databinding.ActivityMainBinding
+import com.mrdoob.browser.databinding.ItemSearchSuggestionBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -149,6 +153,8 @@ class MainActivity : AppCompatActivity() {
     private var progressAnimator: Animator? = null
     private var progressClip: ClipDrawable? = null
     private var imeWasOpen = false
+    private var suppressUrlWatcher = false
+    private var suggestionQuery = ""
     private var loading = false
     private var panelAnimator: ValueAnimator? = null
     private var lastPanelOpen = false
@@ -198,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         RequestRules.init(applicationContext)
         BrowserLibrary.init(applicationContext)
         BrowserLibrary.preload()
+        SearchHistory.init(applicationContext)
         InjectionStore.init(applicationContext)
         desktopMode = DesktopMode.isEnabled(this)
         documentStartScript = DocumentStartScripts.load(this)
@@ -1505,15 +1512,100 @@ class MainActivity : AppCompatActivity() {
         binding.urlBar.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
                 binding.securityIcon.setImageResource(R.drawable.ic_search)
+                suppressUrlWatcher = true
                 binding.urlBar.setText(if (currentUrl == BLANK_URL) "" else currentUrl)
+                suppressUrlWatcher = false
 
                 binding.urlBar.post { binding.urlBar.selectAll() }
+                showSuggestions("")
             } else {
+                hideSuggestions()
                 updateSecurityIcon()
                 setUrlBarText(currentDisplay())
             }
             updateFavicon()
         }
+        binding.urlBar.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (suppressUrlWatcher || !binding.urlBar.hasFocus()) return
+                showSuggestions(s?.toString().orEmpty())
+            }
+        })
+        binding.suggestionsClear.setOnClickListener {
+            SearchHistory.clear()
+            hideSuggestions()
+        }
+
+        binding.chromeContainer.addOnLayoutChangeListener { _, _, top, _, _, _, oldTop, _, _ ->
+            if (top != oldTop && binding.urlBar.hasFocus()) binding.root.post {
+                if (binding.urlBar.hasFocus()) showSuggestions(suggestionQuery)
+            }
+        }
+    }
+
+    /** Where the URL pill sits inside the root, used to float the suggestions right above it. */
+    private fun urlBubbleRectInRoot(): Rect {
+        val r = Rect()
+        binding.urlBubble.getDrawingRect(r)
+        binding.root.offsetDescendantRectToMyCoords(binding.urlBubble, r)
+        return r
+    }
+
+    private fun showSuggestions(typed: String) {
+        if (!binding.urlBar.hasFocus() || binding.chromeContainer.visibility != View.VISIBLE) {
+            hideSuggestions()
+            return
+        }
+        suggestionQuery = typed
+        val root = binding.root
+        val gap = dp(6)
+        val bubble = urlBubbleRectInRoot()
+        val available = bubble.top - gap - root.paddingTop - dp(8)
+        val rowHeight = dp(48)
+        val rows = ((available - dp(46)) / rowHeight).coerceAtMost(MAX_SUGGESTIONS)
+        val list = SearchHistory.suggest(typed, rows)
+        if (list.isEmpty()) {
+            hideSuggestions()
+            return
+        }
+
+        val card = binding.suggestionsCard
+        val lp = card.layoutParams as FrameLayout.LayoutParams
+        val bottom = (root.height - root.paddingBottom - bubble.top + gap).coerceAtLeast(0)
+        if (lp.bottomMargin != bottom) {
+            lp.bottomMargin = bottom
+            card.layoutParams = lp
+        }
+
+        binding.suggestionsList.removeAllViews()
+        for (query in list) {
+            val row = ItemSearchSuggestionBinding.inflate(layoutInflater, binding.suggestionsList, false)
+            row.suggestionText.text = query
+            row.root.setOnClickListener {
+                loadUrl(query)
+                binding.urlBar.clearFocus()
+                hideKeyboard(binding.urlBar)
+            }
+            row.root.setOnLongClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                SearchHistory.remove(query)
+                showSuggestions(suggestionQuery)
+                Toast.makeText(this, "Removed from recent searches", Toast.LENGTH_SHORT).show()
+                true
+            }
+            row.suggestionFill.setOnClickListener {
+                binding.urlBar.setText(query)
+                binding.urlBar.setSelection(query.length)
+            }
+            binding.suggestionsList.addView(row.root)
+        }
+        card.visibility = View.VISIBLE
+    }
+
+    private fun hideSuggestions() {
+        if (binding.suggestionsCard.visibility != View.GONE) binding.suggestionsCard.visibility = View.GONE
     }
 
     private fun dismissUrlEditing() {
@@ -1610,7 +1702,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setUrlBarText(text: String) {
-        if (binding.urlBar.text?.toString() != text) binding.urlBar.setText(text)
+        if (binding.urlBar.text?.toString() != text) {
+            suppressUrlWatcher = true
+            binding.urlBar.setText(text)
+            suppressUrlWatcher = false
+        }
     }
 
     private fun syncUrlBar(url: String?) {
@@ -1674,7 +1770,10 @@ class MainActivity : AppCompatActivity() {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.startsWith("about:") || trimmed.startsWith("file:") -> trimmed
             looksLikeUrl(trimmed) -> "https://$trimmed"
-            else -> SearchEngines.searchUrl(this, trimmed)
+            else -> {
+                SearchHistory.add(trimmed)
+                SearchEngines.searchUrl(this, trimmed)
+            }
         }
         userNavigated("load")
         binding.webView.loadUrl(normalized)
@@ -1690,6 +1789,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+
+        private const val MAX_SUGGESTIONS = 6
 
         private var cachedTlds: Set<String>? = null
 

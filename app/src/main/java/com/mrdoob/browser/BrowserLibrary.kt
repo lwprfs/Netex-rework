@@ -123,6 +123,7 @@ object BrowserLibrary {
         val before = history.size
         history.removeAll { it.time >= sinceMs }
         if (history.size != before) saveHistory()
+        SearchHistory.clearSince(sinceMs)
         before - history.size
     }
 

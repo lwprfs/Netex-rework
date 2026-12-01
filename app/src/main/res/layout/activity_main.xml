@@ -268,4 +268,53 @@
 
 </LinearLayout>
 
+<!-- Previous searches, shown just above the URL pill while it is being edited. -->
+<LinearLayout
+    android:id="@+id/suggestionsCard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom"
+    android:layout_marginHorizontal="10dp"
+    android:background="@drawable/bg_search_suggestions"
+    android:elevation="8dp"
+    android:orientation="vertical"
+    android:paddingBottom="6dp"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="6dp">
+
+        <TextView
+            style="@style/SheetRowSubtitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Recent searches" />
+
+        <TextView
+            android:id="@+id/suggestionsClear"
+            style="@style/SheetRowSubtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="Clear"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/suggestionsList"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>
+
 </FrameLayout>
