@@ -108,7 +108,7 @@ object NavigationTracker {
 
     fun noteChallenge() { lastChallengeAt = System.currentTimeMillis() }
 
-    private fun challengeActive(): Boolean = System.currentTimeMillis() - lastChallengeAt < CHALLENGE_GRACE_MS
+    fun challengeActive(): Boolean = System.currentTimeMillis() - lastChallengeAt < CHALLENGE_GRACE_MS
 
     /** True for the response Cloudflare sends instead of a page while it wants the visitor to pass its check. */
     fun isChallengeResponse(status: Int, headers: Map<String, String>?): Boolean =

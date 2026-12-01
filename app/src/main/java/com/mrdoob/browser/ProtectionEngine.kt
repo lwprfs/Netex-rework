@@ -393,6 +393,10 @@ class DevToolsFlag {
             .toString()
     }
 
+    /** True while a Cloudflare check is being solved: the page scripts then leave the page completely untouched. */
+    @JavascriptInterface
+    fun cf(): Boolean = NavigationTracker.challengeActive()
+
     @JavascriptInterface
     fun panelOpen(): Boolean = ProtectionEngine.panelOpen
 

@@ -5,7 +5,6 @@ import android.content.Context
 /** Scripts injected at document start in every frame, joined into one bundle. */
 object DocumentStartScripts {
 
-    /** Runs in every frame (it only hides itself and adds the "looks native" helper). */
     private const val PRELUDE = "native-prelude.js"
 
     private val ASSETS = listOf(
@@ -25,6 +24,7 @@ object DocumentStartScripts {
         "var h=location.hostname||'';" +
         "if(h==='challenges.cloudflare.com'||/\\.cloudflare\\.com\$/.test(h))return;" +
         "if(location.search.indexOf('__cf_chl_')!==-1)return;" +
+        "if(window.AndroidDevTools&&AndroidDevTools.cf&&AndroidDevTools.cf())return;" +
         "}catch(e){}\n"
     private const val GUARD_CLOSE = "\n})();"
 
@@ -35,7 +35,7 @@ object DocumentStartScripts {
         cached?.let { return it }
         fun read(path: String) = context.assets.open(path).bufferedReader().use { it.readText() }
         val joined = ASSETS.joinToString(separator = ";\n") { read(it) }
-        val wrapped = read(PRELUDE) + ";\n" + GUARD_OPEN + joined + GUARD_CLOSE
+        val wrapped = GUARD_OPEN + read(PRELUDE) + ";\n" + joined + GUARD_CLOSE
         cached = wrapped
         return wrapped
     }

@@ -176,7 +176,6 @@ class MainActivity : AppCompatActivity() {
     private var desktopMode = false
     private lateinit var mobileUserAgent: String
     private var desktopViewportScript: ScriptHandler? = null
-    private var desktopPlatformScript: ScriptHandler? = null
 
     private var currentUrl: String = BLANK_URL
     private var lastStartedNavId = 0L
@@ -436,10 +435,10 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        // Look like the Chrome this WebView is (no "wv", no app token): bot checks such as Cloudflare's compare the
-        // user agent with the client hints and with what the page's JavaScript reports, and loop when they disagree.
+        // Mobile mode keeps the stock WebView identity (user agent AND client hints untouched): that is what
+        // Cloudflare's checks expect from a WebView, and every edit to it made the check fail.
         chromeFullVersion = DesktopMode.chromeFullVersion(settings.userAgentString)
-        mobileUserAgent = DesktopMode.mobileUserAgent(chromeFullVersion)
+        mobileUserAgent = settings.userAgentString
         defaultMobileUserAgent = mobileUserAgent
         appliedCustomUa = BrowserPrefs.customUserAgent(this)
         if (appliedCustomUa.isNotBlank()) mobileUserAgent = appliedCustomUa
@@ -455,6 +454,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                if (request.url.host == "challenges.cloudflare.com") allowCloudflareCookies()
                 RequestHeaders.remember(request)
                 NavigationTracker.onIntercept(request)
                 NavConfirm.blockedMainFrame(request)?.let { return it }
@@ -462,6 +462,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                if (cfCookiesOn && NavPolicy.hostOf(url) != cfCookieHost) restoreThirdPartyCookies()
                 setLoading(true)
                 siteIcon = null
                 updateFavicon()
@@ -649,6 +650,27 @@ class MainActivity : AppCompatActivity() {
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             startDownload(url, userAgent, contentDisposition, mimeType)
         }
+    }
+
+    // Cloudflare's "verify you are human" box lives in a frame from challenges.cloudflare.com and needs third-party
+    // cookies to finish. The setting stays off for everything else: it is switched on only while such a page is open
+    // and back to your choice as soon as you go to another site.
+    @Volatile private var cfCookiesOn = false
+    @Volatile private var cfCookieHost: String? = null
+
+    private fun allowCloudflareCookies() {
+        if (cfCookiesOn || BrowserPrefs.thirdPartyCookies(this)) return
+        cfCookiesOn = true
+        runOnUiThread {
+            cfCookieHost = NavPolicy.hostOf(binding.webView.url)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(binding.webView, true)
+        }
+    }
+
+    private fun restoreThirdPartyCookies() {
+        cfCookiesOn = false
+        cfCookieHost = null
+        CookieManager.getInstance().setAcceptThirdPartyCookies(binding.webView, BrowserPrefs.thirdPartyCookies(this))
     }
 
     private fun startDownload(url: String?, userAgent: String?, contentDisposition: String?, mimeType: String?) {
@@ -1540,16 +1562,15 @@ class MainActivity : AppCompatActivity() {
     private fun applyDesktopMode() {
         val settings = binding.webView.settings
         val custom = appliedCustomUa.isNotBlank()
-        settings.userAgentString = if (desktopMode) DesktopMode.userAgent(mobileUserAgent) else mobileUserAgent
-        applyUserAgentMetadata(desktopMode && !custom, custom)
+        when {
+            desktopMode -> settings.userAgentString = DesktopMode.userAgent(defaultMobileUserAgent)
+            custom -> settings.userAgentString = mobileUserAgent
+            else -> settings.userAgentString = "" // empty = back to the untouched WebView user agent and client hints
+        }
+        applyUserAgentMetadata(desktopMode, custom)
         desktopViewportScript?.remove()
         desktopViewportScript = null
-        desktopPlatformScript?.remove()
-        desktopPlatformScript = null
         if (desktopMode && docStartInjectionAvailable) {
-            desktopPlatformScript = WebViewCompat.addDocumentStartJavaScript(
-                binding.webView, DesktopMode.PLATFORM_SCRIPT, setOf("*")
-            )
             desktopViewportScript = WebViewCompat.addDocumentStartJavaScript(
                 binding.webView, DesktopMode.VIEWPORT_SCRIPT, setOf("*")
             )
@@ -1557,14 +1578,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Client hints (sec-ch-ua-*, navigator.userAgentData) must say the same thing as the user agent string. Left alone,
-     * WebView sends "Android WebView / mobile / Android" next to a desktop "X11; Linux" user agent, and blank
-     * architecture / full-version hints, which Cloudflare treats as a fake browser (endless "Verify you are human").
+     * Client hints (sec-ch-ua-*, navigator.userAgentData) must say the same thing as the user agent string. In desktop
+     * mode WebView would otherwise send "Android WebView / mobile / Android" next to a desktop "X11; Linux" user agent,
+     * a mismatch that Cloudflare treats as a fake browser. Outside desktop mode the override is removed again.
      */
     private fun applyUserAgentMetadata(desktop: Boolean, customUa: Boolean) {
-        if (customUa) return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
         try {
+            if (!desktop) {
+                if (!customUa) {
+                    WebSettingsCompat.setUserAgentMetadata(binding.webView.settings, UserAgentMetadata.Builder().build())
+                }
+                return
+            }
             val major = chromeFullVersion.substringBefore('.')
             fun brand(name: String, maj: String, full: String) = UserAgentMetadata.BrandVersion.Builder()
                 .setBrand(name).setMajorVersion(maj).setFullVersion(full).build()
@@ -1573,25 +1599,17 @@ class MainActivity : AppCompatActivity() {
                 brand("Chromium", major, chromeFullVersion),
                 brand("Google Chrome", major, chromeFullVersion)
             )
-            val builder = UserAgentMetadata.Builder()
+            val metadata = UserAgentMetadata.Builder()
                 .setBrandVersionList(brands)
                 .setFullVersion(chromeFullVersion)
-                .setMobile(!desktop)
-            if (desktop) {
-                builder.setPlatform("Linux")
-                    .setPlatformVersion("6.5.0")
-                    .setArchitecture("x86")
-                    .setBitness(64)
-                    .setModel("")
-            } else {
-                val parts = Build.VERSION.RELEASE.orEmpty().split('.').filter { it.isNotEmpty() && it.all { c -> c.isDigit() } }
-                val androidVersion = (parts + listOf("0", "0")).take(3).joinToString(".").ifEmpty { "10.0.0" }
-                builder.setPlatform("Android")
-                    .setPlatformVersion(androidVersion)
-                    .setArchitecture("")
-                    .setModel(Build.MODEL.orEmpty())
-            }
-            WebSettingsCompat.setUserAgentMetadata(binding.webView.settings, builder.build())
+                .setMobile(false)
+                .setPlatform("Linux")
+                .setPlatformVersion("6.5.0")
+                .setArchitecture("x86")
+                .setBitness(64)
+                .setModel("")
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(binding.webView.settings, metadata)
         } catch (e: Throwable) {
             Log.w(TAG, "Could not set user agent client hints", e)
         }
