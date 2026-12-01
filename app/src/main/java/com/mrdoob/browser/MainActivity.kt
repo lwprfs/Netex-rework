@@ -33,6 +33,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.URLUtil
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebSettings
@@ -51,6 +52,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.ScriptHandler
@@ -157,6 +159,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val webPopups = WebPopups(this)
+    private var chromeFullVersion = "124.0.0.0"
+
     private lateinit var documentStartScript: String
     private var docStartInjectionAvailable: Boolean = false
     private var progressAnimator: Animator? = null
@@ -171,6 +176,7 @@ class MainActivity : AppCompatActivity() {
     private var desktopMode = false
     private lateinit var mobileUserAgent: String
     private var desktopViewportScript: ScriptHandler? = null
+    private var desktopPlatformScript: ScriptHandler? = null
 
     private var currentUrl: String = BLANK_URL
     private var lastStartedNavId = 0L
@@ -430,9 +436,10 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        mobileUserAgent = settings.userAgentString
-            .replace("; wv", "")
-            .replace(" wv", "") + " Netex/0.1"
+        // Look like the Chrome this WebView is (no "wv", no app token): bot checks such as Cloudflare's compare the
+        // user agent with the client hints and with what the page's JavaScript reports, and loop when they disagree.
+        chromeFullVersion = DesktopMode.chromeFullVersion(settings.userAgentString)
+        mobileUserAgent = DesktopMode.mobileUserAgent(chromeFullVersion)
         defaultMobileUserAgent = mobileUserAgent
         appliedCustomUa = BrowserPrefs.customUserAgent(this)
         if (appliedCustomUa.isNotBlank()) mobileUserAgent = appliedCustomUa
@@ -516,6 +523,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: android.webkit.WebResourceResponse) {
+                if (request.isForMainFrame && NavigationTracker.isChallengeResponse(errorResponse.statusCode, errorResponse.responseHeaders)) {
+                    NavigationTracker.noteChallenge()
+                }
                 NavigationTracker.onRequestFailed(request, errorResponse.statusCode, "")
             }
 
@@ -594,6 +604,76 @@ class MainActivity : AppCompatActivity() {
 
             override fun onHideCustomView() {
                 exitFullscreen()
+            }
+
+            // Pop-ups the page asks WebView for. Without these WebView answers "cancelled" to every one of them.
+            override fun onJsAlert(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                webPopups.alert(url, message, result)
+                return true
+            }
+
+            override fun onJsConfirm(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                webPopups.confirm(url, message, result)
+                return true
+            }
+
+            override fun onJsPrompt(
+                view: WebView, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult
+            ): Boolean {
+                webPopups.prompt(url, message, defaultValue, result)
+                return true
+            }
+
+            override fun onJsBeforeUnload(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                // "Leave this page?" must never trap the user (or a Cloudflare reload): leave.
+                result.confirm()
+                return true
+            }
+
+            override fun onShowFileChooser(
+                view: WebView,
+                filePathCallback: android.webkit.ValueCallback<Array<Uri>>,
+                fileChooserParams: android.webkit.WebChromeClient.FileChooserParams
+            ): Boolean = webPopups.chooseFile(filePathCallback, fileChooserParams)
+
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                webPopups.permissionRequest(request)
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: android.webkit.GeolocationPermissions.Callback?) {
+                webPopups.geolocation(origin, callback)
+            }
+        }
+
+        // Links and buttons that download a file (WebView ignores them unless a listener is set).
+        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            startDownload(url, userAgent, contentDisposition, mimeType)
+        }
+    }
+
+    private fun startDownload(url: String?, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+        if (url.isNullOrEmpty()) return
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            Toast.makeText(this, "This kind of download is not supported", Toast.LENGTH_SHORT).show()
+            return
+        }
+        ensureStoragePermission {
+            try {
+                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val request = android.app.DownloadManager.Request(Uri.parse(url))
+                    .setTitle(name)
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
+                if (!mimeType.isNullOrEmpty()) request.setMimeType(mimeType)
+                if (!userAgent.isNullOrEmpty()) request.addRequestHeader("User-Agent", userAgent)
+                CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotEmpty() }
+                    ?.let { request.addRequestHeader("Cookie", it) }
+                if (currentUrl.startsWith("http")) request.addRequestHeader("Referer", currentUrl)
+                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+                manager.enqueue(request)
+                Toast.makeText(this, "Downloading $name", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Download could not be started", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1458,14 +1538,62 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyDesktopMode() {
-        binding.webView.settings.userAgentString =
-            if (desktopMode) DesktopMode.userAgent(mobileUserAgent) else mobileUserAgent
+        val settings = binding.webView.settings
+        val custom = appliedCustomUa.isNotBlank()
+        settings.userAgentString = if (desktopMode) DesktopMode.userAgent(mobileUserAgent) else mobileUserAgent
+        applyUserAgentMetadata(desktopMode && !custom, custom)
         desktopViewportScript?.remove()
         desktopViewportScript = null
+        desktopPlatformScript?.remove()
+        desktopPlatformScript = null
         if (desktopMode && docStartInjectionAvailable) {
+            desktopPlatformScript = WebViewCompat.addDocumentStartJavaScript(
+                binding.webView, DesktopMode.PLATFORM_SCRIPT, setOf("*")
+            )
             desktopViewportScript = WebViewCompat.addDocumentStartJavaScript(
                 binding.webView, DesktopMode.VIEWPORT_SCRIPT, setOf("*")
             )
+        }
+    }
+
+    /**
+     * Client hints (sec-ch-ua-*, navigator.userAgentData) must say the same thing as the user agent string. Left alone,
+     * WebView sends "Android WebView / mobile / Android" next to a desktop "X11; Linux" user agent, and blank
+     * architecture / full-version hints, which Cloudflare treats as a fake browser (endless "Verify you are human").
+     */
+    private fun applyUserAgentMetadata(desktop: Boolean, customUa: Boolean) {
+        if (customUa) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+        try {
+            val major = chromeFullVersion.substringBefore('.')
+            fun brand(name: String, maj: String, full: String) = UserAgentMetadata.BrandVersion.Builder()
+                .setBrand(name).setMajorVersion(maj).setFullVersion(full).build()
+            val brands = listOf(
+                brand("Not.A/Brand", "99", "99.0.0.0"),
+                brand("Chromium", major, chromeFullVersion),
+                brand("Google Chrome", major, chromeFullVersion)
+            )
+            val builder = UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersion(chromeFullVersion)
+                .setMobile(!desktop)
+            if (desktop) {
+                builder.setPlatform("Linux")
+                    .setPlatformVersion("6.5.0")
+                    .setArchitecture("x86")
+                    .setBitness(64)
+                    .setModel("")
+            } else {
+                val parts = Build.VERSION.RELEASE.orEmpty().split('.').filter { it.isNotEmpty() && it.all { c -> c.isDigit() } }
+                val androidVersion = (parts + listOf("0", "0")).take(3).joinToString(".").ifEmpty { "10.0.0" }
+                builder.setPlatform("Android")
+                    .setPlatformVersion(androidVersion)
+                    .setArchitecture("")
+                    .setModel(Build.MODEL.orEmpty())
+            }
+            WebSettingsCompat.setUserAgentMetadata(binding.webView.settings, builder.build())
+        } catch (e: Throwable) {
+            Log.w(TAG, "Could not set user agent client hints", e)
         }
     }
 

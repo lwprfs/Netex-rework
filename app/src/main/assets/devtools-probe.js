@@ -99,6 +99,8 @@
         return OrigFn.apply(this, args);
       };
       Wrapped.prototype = OrigFn.prototype;
+      if (ns.native) ns.native(Wrapped, OrigFn);
+      Wrapped.prototype = OrigFn.prototype;
       try { OrigFn.prototype.constructor = Wrapped; } catch (e) {}
       window.Function = Wrapped;
     } catch (e) { /* ignore */ }
@@ -125,6 +127,7 @@
         }
         return orig.apply(this, args);
       };
+      if (ns.native) ns.native(window[name], orig);
     });
     try {
       var origClear = console.clear, clears = [];
@@ -136,6 +139,7 @@
         if (cfg.experimental) return;
         return origClear.apply(this, arguments);
       };
+      if (ns.native) ns.native(console.clear, origClear);
     } catch (e) { /* ignore */ }
     if (cfg.experimental) {
       try { Object.defineProperty(window, 'outerWidth', { get: function () { return window.innerWidth; }, configurable: true }); } catch (e) {}

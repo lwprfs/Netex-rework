@@ -17,20 +17,20 @@
   }
 
   try {
-    Object.defineProperty(orientation, 'lock', {
-      configurable: true,
-      writable: true,
-      value: function (type) {
-        post({ type: 'orientation.lock', orientation: String(type || '') });
-        return Promise.resolve();
-      }
-    });
-    Object.defineProperty(orientation, 'unlock', {
-      configurable: true,
-      writable: true,
-      value: function () {
-        post({ type: 'orientation.unlock' });
-      }
-    });
+    var ns = window.__netex;
+    var origLock = orientation.lock, origUnlock = orientation.unlock;
+    var lockFn = function (type) {
+      post({ type: 'orientation.lock', orientation: String(type || '') });
+      return Promise.resolve();
+    };
+    var unlockFn = function () {
+      post({ type: 'orientation.unlock' });
+    };
+    if (ns && ns.native) {
+      if (origLock) ns.native(lockFn, origLock);
+      if (origUnlock) ns.native(unlockFn, origUnlock);
+    }
+    Object.defineProperty(orientation, 'lock', { configurable: true, writable: true, value: lockFn });
+    Object.defineProperty(orientation, 'unlock', { configurable: true, writable: true, value: unlockFn });
   } catch (e) { /* read-only on some WebViews — best-effort only */ }
 })();

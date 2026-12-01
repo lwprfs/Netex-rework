@@ -180,6 +180,7 @@
     wrapped.__netex = true;
     // Preserve the original name so previews show `ƒ log()` rather than `ƒ wrapped()`.
     try { Object.defineProperty(wrapped, 'name', { value: method }); } catch (e) {}
+    if (ns.native) ns.native(wrapped, orig);
     console[method] = wrapped;
   });
 })();

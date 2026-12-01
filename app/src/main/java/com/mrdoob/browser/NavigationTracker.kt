@@ -99,13 +99,28 @@ object NavigationTracker {
         }
     }
 
+    /**
+     * A Cloudflare "Just a moment..." check solves itself with automatic reloads and redirects. Those are neither a
+     * loop nor something to hold back; holding them is exactly what made the check fail over and over.
+     */
+    @Volatile private var lastChallengeAt = 0L
+    private const val CHALLENGE_GRACE_MS = 60_000L
+
+    fun noteChallenge() { lastChallengeAt = System.currentTimeMillis() }
+
+    private fun challengeActive(): Boolean = System.currentTimeMillis() - lastChallengeAt < CHALLENGE_GRACE_MS
+
+    /** True for the response Cloudflare sends instead of a page while it wants the visitor to pass its check. */
+    fun isChallengeResponse(status: Int, headers: Map<String, String>?): Boolean =
+        (status == 403 || status == 503) && headers != null && headers.any { it.key.equals("cf-mitigated", ignoreCase = true) }
+
     fun onShouldOverride(url: String, isMain: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean {
         if (!isMain) return false
         val now = System.currentTimeMillis()
         val refuse: Boolean
         synchronized(lock) {
             pendingMeta = Meta(url, isRedirect, hasGesture, now)
-            refuse = holding && !hasGesture && !(isRedirect && active?.userInitiated == true)
+            refuse = holding && !hasGesture && !(isRedirect && active?.userInitiated == true) && !challengeActive()
         }
         if (refuse) {
             DevToolsEvents.record(
@@ -356,6 +371,7 @@ object NavigationTracker {
 
     private fun evaluateLoop(nav: Navigation, host: String?): LoopState? {
         if (!DevToolsPrefs.on(DevToolsPrefs.Flag.LOOP_DETECT, host)) return null
+        if (challengeActive()) return null
         val now = nav.startedAt
         val thresholds = listOf(
             Triple(Level.WARNING, DevToolsPrefs.num(DevToolsPrefs.Num.WARN_COUNT), DevToolsPrefs.num(DevToolsPrefs.Num.WARN_SECS) * 1000L),

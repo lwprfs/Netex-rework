@@ -193,10 +193,17 @@
     if (!visit(window)) post({ type: 'blob-response', requestId: rid, body: '' });
   };
 
+  // Cloudflare's challenge talks to /cdn-cgi/challenge-platform/ and checks that fetch/XHR are untouched,
+  // so those requests bypass the instrumentation completely (they are still visible in the native log).
+  function isChallengeUrl(u) {
+    return typeof u === 'string' && u.indexOf('/cdn-cgi/challenge-platform/') !== -1;
+  }
+
   var origFetch = window.fetch;
   if (origFetch) {
     window.fetch = function (input, init) {
       var url = absUrl(typeof input === 'string' ? input : (input && input.url) || '');
+      if (isChallengeUrl(url)) return origFetch.apply(this, arguments);
       var method = (init && init.method) || (input && input.method) || 'GET';
       var requestId = newRequestId();
       var start = Date.now();
@@ -257,6 +264,7 @@
       });
       return promise;
     };
+    if (ns.native) ns.native(window.fetch, origFetch);
   }
 
   // PerformanceObserver picks up resources the browser loads directly (<img>, <script>,
@@ -449,25 +457,36 @@
 
   var XHR = window.XMLHttpRequest;
   if (XHR) {
+    // Per-request bookkeeping lives in a WeakMap, not on the XHR object, so pages cannot see extra properties.
+    var xhrMeta = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function metaOf(x) {
+      var m = xhrMeta && xhrMeta.get(x);
+      if (!m) { m = { method: '', url: '', headers: [] }; if (xhrMeta) xhrMeta.set(x, m); }
+      return m;
+    }
     var origOpen = XHR.prototype.open;
     var origSend = XHR.prototype.send;
     XHR.prototype.open = function (method, url) {
-      this._netMethod = method;
-      this._netUrl = url;
+      var m = metaOf(this);
+      m.method = method;
+      m.url = url;
+      m.headers = [];
       return origOpen.apply(this, arguments);
     };
     var origSetHeader = XHR.prototype.setRequestHeader;
     XHR.prototype.setRequestHeader = function (k, v) {
-      (this._netHeaders || (this._netHeaders = [])).push([k, v]);
+      metaOf(this).headers.push([k, v]);
       return origSetHeader.apply(this, arguments);
     };
     XHR.prototype.send = function (sendBody) {
       var xhr = this;
-      var method = xhr._netMethod || 'GET';
-      var url = absUrl(xhr._netUrl || '');
+      var meta = metaOf(xhr);
+      var method = meta.method || 'GET';
+      var url = absUrl(meta.url || '');
+      if (isChallengeUrl(url)) return origSend.apply(this, arguments);
       var requestId = newRequestId();
       var start = Date.now();
-      var req = { started: start, kind: 'xhr', headers: xhr._netHeaders || [], body: bodyText(sendBody) };
+      var req = { started: start, kind: 'xhr', headers: meta.headers || [], body: bodyText(sendBody) };
       postPending(method, url, requestId, 0, 0, req);
       // Throttle to ~4/s so big downloads (e.g. 12 MB STL) don't flood the bridge.
       var lastProg = 0;
@@ -511,5 +530,10 @@
       });
       return origSend.apply(this, arguments);
     };
+    if (ns.native) {
+      ns.native(XHR.prototype.open, origOpen);
+      ns.native(XHR.prototype.setRequestHeader, origSetHeader);
+      ns.native(XHR.prototype.send, origSend);
+    }
   }
 })();
