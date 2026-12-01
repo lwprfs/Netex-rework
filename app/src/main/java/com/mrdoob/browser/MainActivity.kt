@@ -1543,7 +1543,7 @@ class MainActivity : AppCompatActivity() {
         })
         binding.suggestionsClear.setOnClickListener {
             SearchHistory.clear()
-            hideSuggestions()
+            showSuggestions(suggestionQuery)
         }
 
         binding.chromeContainer.addOnLayoutChangeListener { _, _, top, _, _, _, oldTop, _, _ ->
@@ -1561,6 +1561,22 @@ class MainActivity : AppCompatActivity() {
         return r
     }
 
+    /** One row above the URL pill: a previous search ([url] == null) or a page from the history. */
+    private class Suggestion(val text: String, val url: String?, val subtitle: String?)
+
+    private fun buildSuggestions(typed: String, limit: Int): List<Suggestion> {
+        if (limit <= 0) return emptyList()
+        val searchLimit = if (typed.isBlank()) (limit + 1) / 2 else limit
+        val searches = SearchHistory.suggest(typed, searchLimit).map { Suggestion(it, null, null) }
+        val pages = BrowserLibrary.suggestPages(typed, limit, currentUrl).map { v ->
+            val shown = v.url.substringAfter("://").removePrefix("www.").trimEnd('/')
+            if (v.title.isBlank()) Suggestion(shown, v.url, null) else Suggestion(v.title, v.url, shown)
+        }
+        val q = typed.trim()
+        val urlish = q.isNotEmpty() && q.none { it.isWhitespace() } && (q.contains('.') || q.contains('/') || q.contains(':'))
+        return (if (urlish) pages + searches else searches + pages).take(limit)
+    }
+
     private fun showSuggestions(typed: String) {
         if (!binding.urlBar.hasFocus() || binding.chromeContainer.visibility != View.VISIBLE) {
             hideSuggestions()
@@ -1571,9 +1587,9 @@ class MainActivity : AppCompatActivity() {
         val gap = dp(6)
         val bubble = urlBubbleRectInRoot()
         val available = bubble.top - gap - root.paddingTop - dp(8)
-        val rowHeight = dp(48)
+        val rowHeight = dp(52)
         val rows = ((available - dp(46)) / rowHeight).coerceAtMost(MAX_SUGGESTIONS)
-        val list = SearchHistory.suggest(typed, rows)
+        val list = buildSuggestions(typed, rows)
         if (list.isEmpty()) {
             hideSuggestions()
             return
@@ -1587,25 +1603,40 @@ class MainActivity : AppCompatActivity() {
             card.layoutParams = lp
         }
 
+        val hasSearches = list.any { it.url == null }
+        val hasPages = list.any { it.url != null }
+        binding.suggestionsTitle.text = when {
+            hasSearches && hasPages -> "Suggestions"
+            hasPages -> "From history"
+            else -> "Recent searches"
+        }
+        binding.suggestionsClear.visibility = if (hasSearches) View.VISIBLE else View.GONE
+
         binding.suggestionsList.removeAllViews()
-        for (query in list) {
+        for (item in list) {
             val row = ItemSearchSuggestionBinding.inflate(layoutInflater, binding.suggestionsList, false)
-            row.suggestionText.text = query
+            val target = item.url ?: item.text
+            row.suggestionIcon.setImageResource(if (item.url == null) R.drawable.ic_history else R.drawable.ic_doc)
+            row.suggestionText.text = item.text
+            if (item.subtitle != null) {
+                row.suggestionSubtitle.text = item.subtitle
+                row.suggestionSubtitle.visibility = View.VISIBLE
+            }
             row.root.setOnClickListener {
-                loadUrl(query)
+                loadUrl(target)
                 binding.urlBar.clearFocus()
                 hideKeyboard(binding.urlBar)
             }
             row.root.setOnLongClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                SearchHistory.remove(query)
+                if (item.url == null) SearchHistory.remove(item.text) else BrowserLibrary.removeUrl(item.url)
                 showSuggestions(suggestionQuery)
-                Toast.makeText(this, "Removed from recent searches", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Removed from suggestions", Toast.LENGTH_SHORT).show()
                 true
             }
             row.suggestionFill.setOnClickListener {
-                binding.urlBar.setText(query)
-                binding.urlBar.setSelection(query.length)
+                binding.urlBar.setText(target)
+                binding.urlBar.setSelection(target.length)
             }
             binding.suggestionsList.addView(row.root)
         }

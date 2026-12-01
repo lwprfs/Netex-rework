@@ -290,6 +290,7 @@
         android:paddingEnd="6dp">
 
         <TextView
+            android:id="@+id/suggestionsTitle"
             style="@style/SheetRowSubtitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -306,7 +307,7 @@
             android:focusable="true"
             android:gravity="center"
             android:paddingHorizontal="10dp"
-            android:text="Clear"
+            android:text="Clear searches"
             android:textColor="?attr/colorPrimary" />
     </LinearLayout>
 

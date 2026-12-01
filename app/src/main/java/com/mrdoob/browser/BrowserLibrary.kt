@@ -129,6 +129,50 @@ object BrowserLibrary {
 
     private fun key(url: String) = url.substringBefore('#').trimEnd('/')
 
+    private fun bare(url: String) = url.substringAfter("://").removePrefix("www.").substringBefore('#').trimEnd('/')
+
+    /**
+     * Visited pages matching what is typed (every word must appear in the address or the title),
+     * newest first, one entry per page; addresses that start with the typed text come first.
+     * An empty [typed] returns the most recent pages. [excludeUrl] (the page being shown) is left out.
+     */
+    fun suggestPages(typed: String, limit: Int, excludeUrl: String? = null): List<Visit> {
+        if (limit <= 0) return emptyList()
+        val q = bare(typed.trim()).lowercase()
+        val tokens = q.split(' ').filter { it.isNotEmpty() }
+        val exclude = excludeUrl?.takeIf { it.isNotEmpty() }?.let { key(it) }
+        synchronized(lock) {
+            ensureLoaded()
+            val seen = HashSet<String>()
+            val prefix = ArrayList<Visit>()
+            val rest = ArrayList<Visit>()
+            for (v in history) {
+                val k = key(v.url)
+                if (k == exclude || !seen.add(k)) continue
+                if (tokens.isEmpty()) {
+                    rest += v
+                } else {
+                    val address = bare(v.url).lowercase()
+                    if (address == q) continue
+                    val hay = address + " " + v.title.lowercase()
+                    if (!tokens.all { hay.contains(it) }) continue
+                    if (address.startsWith(q)) prefix += v else rest += v
+                }
+                if (prefix.size >= limit) break
+                if (tokens.isEmpty() && rest.size >= limit) break
+            }
+            return (prefix + rest).take(limit)
+        }
+    }
+
+    /** Removes every visit of one page (all its history entries). */
+    fun removeUrl(url: String) {
+        synchronized(lock) {
+            ensureLoaded()
+            if (history.removeAll { key(it.url) == key(url) }) saveHistory()
+        }
+    }
+
     fun bookmarks(): List<Bookmark> = synchronized(lock) { ensureLoaded(); ArrayList(bookmarks) }
 
     fun isBookmarked(url: String?): Boolean = url != null && synchronized(lock) {
