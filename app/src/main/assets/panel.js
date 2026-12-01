@@ -1968,6 +1968,14 @@
     return text;
   }
 
+  function mediaFileName(r) {
+    try {
+      var seg = decodeURIComponent(new URL(r.url).pathname.split('/').filter(Boolean).pop() || '');
+      if (seg) return seg;
+    } catch (e) { /* fall through */ }
+    return 'image';
+  }
+
   function fileNameFor(r) {
     var base = 'response';
     try { var seg = new URL(r.url).pathname.split('/').filter(Boolean).pop(); if (seg) base = seg; } catch (e) {}
@@ -2012,6 +2020,14 @@
       mc.appendChild(kvRow('Content type', r.contentType));
       mc.appendChild(kvRow('Size', r.size ? formatSize(r.size) : null));
       b.appendChild(mc);
+      var dl = el('button', 'prevbtn', isImage(r) ? 'Download image' : 'Download model');
+      dl.addEventListener('click', function () {
+        var msg = { type: 'save-image', name: mediaFileName(r), url: r.url || '', dataUrl: '' };
+        // Use the copy the panel already loaded; otherwise the app downloads it again.
+        if (/^data:/i.test(node.src || '')) msg.dataUrl = node.src;
+        try { AndroidPanel.postMessage(JSON.stringify(msg)); } catch (e) { /* bridge missing */ }
+      });
+      b.appendChild(dl);
       return;
     }
     if (!raw) {

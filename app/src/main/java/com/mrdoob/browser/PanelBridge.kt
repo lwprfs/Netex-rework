@@ -7,6 +7,7 @@ private const val TAG = "PanelBridge"
 class PanelBridge(
     private val onFetchBlob: (String) -> Unit,
     private val onFetchImage: (String, String) -> Unit,
+    private val onSaveImage: (String, String, String) -> Unit,
     private val onEval: (String, String) -> Unit,
     private val onHarMenu: () -> Unit,
     private val onHarOpen: (JSONObject) -> Unit,
@@ -26,6 +27,7 @@ class PanelBridge(
         when (obj.optString("type")) {
             "fetch-blob" -> onFetchBlob(obj.optString("requestId"))
             "fetch-image" -> onFetchImage(obj.optString("key"), obj.optString("url"))
+            "save-image" -> onSaveImage(obj.optString("name"), obj.optString("url"), obj.optString("dataUrl"))
             "eval" -> onEval(obj.optString("evalId"), obj.optString("source"))
             "har-menu" -> onHarMenu()
             "har-open" -> onHarOpen(obj)

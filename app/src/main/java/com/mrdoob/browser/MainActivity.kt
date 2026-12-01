@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
                 panel.deliverBlob(key, dataUrl)
             }
         },
+        onSaveImage = { name, url, dataUrl -> runOnUiThread { ensureStoragePermission { saveImage(name, url, dataUrl) } } },
         onEval = { evalId, source -> evalInPage(evalId, source) },
         onHarMenu = { runOnUiThread { showHarSheet() } },
         onHarOpen = { msg -> runOnUiThread { openHarViewer(msg) } },
@@ -1963,6 +1964,25 @@ class MainActivity : AppCompatActivity() {
         if (sameOrigin) return currentUrl.substringBefore('#')
         val port = if (page.port != -1) ":${page.port}" else ""
         return "$scheme://$host$port/"
+    }
+
+    /** Saves an image from the Network panel into Downloads: the panel's copy when it has one, else downloaded here. */
+    private fun saveImage(name: String, url: String, dataUrl: String) {
+        lifecycleScope.launch {
+            val referer = refererFor(url)
+            val agent = binding.webView.settings.userAgentString.orEmpty()
+            val where = withContext(Dispatchers.IO) {
+                try {
+                    val image = ImageFetcher.decodeDataUrl(dataUrl) ?: ImageFetcher.fetchBytes(url, referer, agent)
+                    image?.let { ImageSaver.save(applicationContext, it.bytes, it.mime, name) }
+                } catch (e: Exception) { null }
+            }
+            Toast.makeText(
+                this@MainActivity,
+                if (where != null) "Saved to $where" else "Couldn't save the image",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun fetchBlobFromMain(rid: String) {

@@ -17,9 +17,35 @@ object ImageFetcher {
     private const val MAX_BYTES = 15 * 1024 * 1024
     private const val MAX_REDIRECTS = 6
 
+    class Image(val bytes: ByteArray, val mime: String)
+
     /** Returns a data: URL, or "" when the response is missing, too large, or not an image/model. */
     fun fetch(url: String, referer: String?, userAgent: String): String {
-        if (!(url.startsWith("http://") || url.startsWith("https://"))) return ""
+        val image = fetchBytes(url, referer, userAgent) ?: return ""
+        return "data:${image.mime};base64," + Base64.encodeToString(image.bytes, Base64.NO_WRAP)
+    }
+
+    /** Decodes a data: URL (as produced by the panel) back into bytes; null when it isn't one. */
+    fun decodeDataUrl(dataUrl: String): Image? {
+        if (!dataUrl.startsWith("data:")) return null
+        val comma = dataUrl.indexOf(',')
+        if (comma < 0) return null
+        val header = dataUrl.substring(5, comma)
+        val payload = dataUrl.substring(comma + 1)
+        val mime = header.substringBefore(';').ifBlank { "application/octet-stream" }
+        val bytes = try {
+            if (header.contains(";base64")) Base64.decode(payload, Base64.DEFAULT)
+            else android.net.Uri.decode(payload).toByteArray(Charsets.UTF_8)
+        } catch (_: Exception) { return null }
+        if (bytes.isEmpty()) return null
+        // A page blob without a type arrives as octet-stream: recognise the real format from the bytes.
+        val real = if (mime.startsWith("image/") || mime.startsWith("model/")) mime else sniff(bytes) ?: mime
+        return Image(bytes, real)
+    }
+
+    /** Downloads the image bytes with its mime type, or null when it is missing, too large or not an image/model. */
+    fun fetchBytes(url: String, referer: String?, userAgent: String): Image? {
+        if (!(url.startsWith("http://") || url.startsWith("https://"))) return null
         var current = url
         var redirects = 0
         while (true) {
@@ -38,31 +64,31 @@ object ImageFetcher {
 
                 val status = conn.responseCode
                 if (status in 300..399) {
-                    val location = conn.getHeaderField("Location") ?: return ""
-                    if (++redirects > MAX_REDIRECTS) return ""
+                    val location = conn.getHeaderField("Location") ?: return null
+                    if (++redirects > MAX_REDIRECTS) return null
                     current = URL(URL(current), location).toString()
                     continue
                 }
-                if (status !in 200..299) return ""
+                if (status !in 200..299) return null
 
                 val declared = conn.contentLengthLong
-                if (declared > MAX_BYTES) return ""
+                if (declared > MAX_BYTES) return null
                 val out = ByteArrayOutputStream()
                 conn.inputStream.use { s ->
                     val buf = ByteArray(16 * 1024)
                     while (true) {
                         val n = s.read(buf)
                         if (n < 0) break
-                        if (out.size() + n > MAX_BYTES) return ""
+                        if (out.size() + n > MAX_BYTES) return null
                         out.write(buf, 0, n)
                     }
                 }
                 val bytes = out.toByteArray()
-                if (bytes.isEmpty()) return ""
-                val mime = mimeFor(conn.contentType, bytes, current) ?: return ""
-                return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                if (bytes.isEmpty()) return null
+                val mime = mimeFor(conn.contentType, bytes, current) ?: return null
+                return Image(bytes, mime)
             } catch (_: Exception) {
-                return ""
+                return null
             } finally {
                 conn?.disconnect()
             }
