@@ -6,6 +6,7 @@ private const val TAG = "PanelBridge"
 
 class PanelBridge(
     private val onFetchBlob: (String) -> Unit,
+    private val onFetchImage: (String, String) -> Unit,
     private val onEval: (String, String) -> Unit,
     private val onHarMenu: () -> Unit,
     private val onHarOpen: (JSONObject) -> Unit,
@@ -24,6 +25,7 @@ class PanelBridge(
     override fun onMessage(obj: JSONObject) {
         when (obj.optString("type")) {
             "fetch-blob" -> onFetchBlob(obj.optString("requestId"))
+            "fetch-image" -> onFetchImage(obj.optString("key"), obj.optString("url"))
             "eval" -> onEval(obj.optString("evalId"), obj.optString("source"))
             "har-menu" -> onHarMenu()
             "har-open" -> onHarOpen(obj)

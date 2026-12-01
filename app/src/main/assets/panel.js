@@ -891,7 +891,6 @@
       img.loading = 'lazy';
       img.referrerPolicy = 'no-referrer';
       img.alt = '';
-      if (!r.requestId) img.src = r.url;
       return img;
     }
     if (isModel(r)) {
@@ -899,7 +898,6 @@
       mv.setAttribute('camera-controls', '');
       mv.setAttribute('auto-rotate', '');
       mv.setAttribute('touch-action', 'pan-y');
-      if (!r.requestId) mv.setAttribute('src', r.url);
       return mv;
     }
     return null;
@@ -970,6 +968,47 @@
       }
     }
     pending.push(cb);
+  }
+
+  // The app downloads the image itself (page cookies + Referer), for responses the page has no copy of.
+  function requestImage(key, url, cb) {
+    var pending = pendingBlobs.get(key);
+    if (!pending) {
+      pending = [];
+      pendingBlobs.set(key, pending);
+      try {
+        AndroidPanel.postMessage(JSON.stringify({ type: 'fetch-image', key: key, url: url }));
+      } catch (e) {
+        pendingBlobs.delete(key);
+        cb('');
+        return;
+      }
+    }
+    pending.push(cb);
+  }
+
+  // Order: the copy the page captured (fetch / XHR) -> downloaded by the app -> the plain URL.
+  function loadMedia(node, r) {
+    var url = r.url || '';
+    var settled = false;
+    function done(src) {
+      if (settled) return;
+      settled = true;
+      if (src) node.src = src; else if (url) node.src = url;
+    }
+    function viaApp() {
+      if (settled) return;
+      if (!/^https?:/i.test(url)) return done('');
+      requestImage('u:' + url, url, done);
+    }
+    if (!/^https?:/i.test(url)) { node.src = url; return; }
+    if (!r.requestId) { viaApp(); return; }
+    var fallback = setTimeout(viaApp, 5000);
+    requestBlob(r.requestId, function (dataUrl) {
+      clearTimeout(fallback);
+      if (settled) return;
+      if (dataUrl) done(dataUrl); else viaApp();
+    });
   }
 
   var MAX_CONSOLE_ENTRIES = 1000;
@@ -1968,7 +2007,7 @@
       var node = buildMedia(r);
       box.appendChild(node);
       b.appendChild(box);
-      if (r.requestId) requestBlob(r.requestId, function (dataUrl) { if (dataUrl) node.src = dataUrl; });
+      loadMedia(node, r);
       var mc = card('Media');
       mc.appendChild(kvRow('Content type', r.contentType));
       mc.appendChild(kvRow('Size', r.size ? formatSize(r.size) : null));

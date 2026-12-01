@@ -93,6 +93,14 @@ class MainActivity : AppCompatActivity() {
     private val networkBridge = NetworkBridge { rid, dataUrl -> panel.deliverBlob(rid, dataUrl) }
     private val panelBridge = PanelBridge(
         onFetchBlob = { rid -> fetchBlobFromMain(rid) },
+        onFetchImage = { key, url ->
+            lifecycleScope.launch {
+                val referer = refererFor(url)
+                val agent = binding.webView.settings.userAgentString.orEmpty()
+                val dataUrl = withContext(Dispatchers.IO) { ImageFetcher.fetch(url, referer, agent) }
+                panel.deliverBlob(key, dataUrl)
+            }
+        },
         onEval = { evalId, source -> evalInPage(evalId, source) },
         onHarMenu = { runOnUiThread { showHarSheet() } },
         onHarOpen = { msg -> runOnUiThread { openHarViewer(msg) } },
@@ -1911,6 +1919,19 @@ class MainActivity : AppCompatActivity() {
         if (panelHeightPx() <= 0) return
         sourceDirty = false
         panel.refreshSource()
+    }
+
+    /** Referer the page itself would send for [target]: full page URL for same-origin, otherwise just its origin. */
+    private fun refererFor(target: String): String? {
+        val page = Uri.parse(currentUrl)
+        val scheme = page.scheme ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = page.host ?: return null
+        val t = Uri.parse(target)
+        val sameOrigin = t.scheme == scheme && t.host == host && t.port == page.port
+        if (sameOrigin) return currentUrl.substringBefore('#')
+        val port = if (page.port != -1) ":${page.port}" else ""
+        return "$scheme://$host$port/"
     }
 
     private fun fetchBlobFromMain(rid: String) {

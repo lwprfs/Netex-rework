@@ -20,9 +20,11 @@
     return s.length > MAX_BODY ? s.slice(0, MAX_BODY) + '\n…[truncated]' : s;
   }
 
-  function isBinaryDisplayable(contentType) {
-    if (!contentType) return false;
-    return /^(image|model)\//i.test(contentType);
+  function isBinaryDisplayable(contentType, url) {
+    if (contentType && /^(image|model)\//i.test(contentType)) return true;
+    // Images served without a proper type (octet-stream or none) are still images.
+    var generic = !contentType || /octet-stream|binary/i.test(contentType);
+    return generic && /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg|glb|gltf)(\?|#|$)/i.test(url || '');
   }
 
   function harOn() {
@@ -186,7 +188,9 @@
       } catch (e) { /* cross-origin frame */ }
       return false;
     }
-    visit(window);
+    // Not held by this page or any same-origin frame (evicted, too large, cross-origin frame):
+    // answer anyway so the panel can fall back instead of waiting forever.
+    if (!visit(window)) post({ type: 'blob-response', requestId: rid, body: '' });
   };
 
   var origFetch = window.fetch;
@@ -223,7 +227,7 @@
           if (extra) { for (var k in extra) rec[k] = extra[k]; }
           post(rec);
         };
-        if (isBinaryDisplayable(ct)) {
+        if (isBinaryDisplayable(ct, url)) {
           response.clone().blob()
             .then(function (blob) {
               captureBlob(requestId, blob);
@@ -477,8 +481,17 @@
         var ct = xhr.getResponseHeader('content-type') || '';
         var lenHeader = parseLen(xhr.getResponseHeader('content-length'));
         var body = '';
-        if (!isBinaryDisplayable(ct)) {
+        var binSize = 0;
+        if (!isBinaryDisplayable(ct, url)) {
           try { body = xhr.responseText || ''; } catch (e) {}
+        } else {
+          // Only responseType 'blob' / 'arraybuffer' expose the bytes; anything else is fetched again by the app.
+          try {
+            var bl = null;
+            if (xhr.responseType === 'blob' && xhr.response) bl = xhr.response;
+            else if (xhr.responseType === 'arraybuffer' && xhr.response) bl = new Blob([xhr.response], { type: ct });
+            if (bl) { binSize = bl.size; captureBlob(requestId, bl); }
+          } catch (e) { /* ignore */ }
         }
         var fullHar = harText(body);
         var rec = withReq({
@@ -488,7 +501,7 @@
           body: clip(body),
           contentType: ct,
           duration: Date.now() - start,
-          size: lenHeader || body.length || 0,
+          size: lenHeader || body.length || binSize || 0,
           requestId: requestId
         }, req);
         rec.resHeaders = parseRawHeaders(xhr.getAllResponseHeaders());
