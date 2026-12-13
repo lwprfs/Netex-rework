@@ -1579,9 +1579,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Client hints (sec-ch-ua-*, navigator.userAgentData) must say what the user agent says, and what Chrome says:
-     * brands "Chromium" + "Google Chrome" (no "Android WebView"), and per mode:
-     *  - mobile:  mobile ?1, platform Android, the device's real model and Android version
-     *  - desktop: mobile ?0, platform Linux x86 (what Chrome for Android sends for "Desktop site")
+     * brands "Chromium" + "Google Chrome" (no "Android WebView"), platform Android, the device's real model and Android
+     * version; mobile is ?1 in mobile mode and ?0 in desktop mode (an Android tablet), and nothing else differs.
      * With a custom user agent the hints are left to the WebView.
      */
     private fun applyUserAgentMetadata(desktop: Boolean, customUa: Boolean) {
@@ -1600,21 +1599,13 @@ class MainActivity : AppCompatActivity() {
             val builder = UserAgentMetadata.Builder()
                 .setBrandVersionList(brands)
                 .setFullVersion(chromeFullVersion)
-            if (desktop) {
-                builder.setMobile(false)
-                    .setPlatform("Linux")
-                    .setPlatformVersion("6.5.0")
-                    .setArchitecture("x86")
-                    .setBitness(64)
-                    .setModel("")
-            } else {
-                builder.setMobile(true)
-                    .setPlatform("Android")
-                    .setPlatformVersion(android.os.Build.VERSION.RELEASE + ".0.0")
-                    .setArchitecture("arm")
-                    .setBitness(64)
-                    .setModel(android.os.Build.MODEL)
-            }
+            // Same device facts in both modes; desktop only flips "mobile", matching the user agent without "Mobile".
+            builder.setMobile(!desktop)
+                .setPlatform("Android")
+                .setPlatformVersion(android.os.Build.VERSION.RELEASE + ".0.0")
+                .setArchitecture("arm")
+                .setBitness(64)
+                .setModel(android.os.Build.MODEL)
             WebSettingsCompat.setUserAgentMetadata(settings, builder.build())
         } catch (e: Throwable) {
             Log.w(TAG, "Could not set user agent client hints", e)

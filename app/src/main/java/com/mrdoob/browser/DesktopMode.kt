@@ -24,10 +24,18 @@ object DesktopMode {
         return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Mobile Safari/537.36"
     }
 
-    /** Chrome for Android, "Desktop site": the user agent Chrome sends in that mode. */
+    /**
+     * Desktop-site user agent: exactly the phone identity above minus the "Mobile" token (what Chrome sends on an
+     * Android tablet). It deliberately does NOT claim "X11; Linux x86_64". Inside Cloudflare's Turnstile frame the
+     * page still reports what the device really is (navigator.platform "Linux armv8l", touch points, ARM GPU, CPU
+     * architecture), and Turnstile compares all of that with the user agent: an x86 Linux claim on an ARM Android
+     * phone fails the check without ever showing "Verify you are human", whatever the client hints say. Staying
+     * Android keeps every signal consistent, and the desktop layout comes from the missing "Mobile" token plus the
+     * 1024px viewport script.
+     */
     fun userAgent(stockUa: String): String {
         val major = chromeFullVersion(stockUa).substringBefore('.')
-        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
     }
 
     /**
