@@ -435,8 +435,8 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        // Mobile mode keeps the stock WebView identity (user agent AND client hints untouched): that is what
-        // Cloudflare's checks expect from a WebView, and every edit to it made the check fail.
+        // Both modes present themselves as Chrome for Android: mobile = Chrome's phone identity, desktop = Chrome's
+        // "Desktop site" identity, each with matching client hints (see applyDesktopMode / applyUserAgentMetadata).
         chromeFullVersion = DesktopMode.chromeFullVersion(settings.userAgentString)
         mobileUserAgent = settings.userAgentString
         defaultMobileUserAgent = mobileUserAgent
@@ -1565,7 +1565,7 @@ class MainActivity : AppCompatActivity() {
         when {
             desktopMode -> settings.userAgentString = DesktopMode.userAgent(defaultMobileUserAgent)
             custom -> settings.userAgentString = mobileUserAgent
-            else -> settings.userAgentString = "" // empty = back to the untouched WebView user agent and client hints
+            else -> settings.userAgentString = DesktopMode.mobileUserAgent(defaultMobileUserAgent)
         }
         applyUserAgentMetadata(desktopMode, custom)
         desktopViewportScript?.remove()
@@ -1578,22 +1578,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Client hints (sec-ch-ua-*, navigator.userAgentData) must say the same thing as the user agent string. The only
-     * thing desktop mode changes is "mobile" (?1 -> ?0), matching the user agent without "Mobile"; brands, platform
-     * (Android), architecture and model stay the WebView's real values so nothing contradicts the device.
-     * Outside desktop mode the override is removed again.
+     * Client hints (sec-ch-ua-*, navigator.userAgentData) must say what the user agent says, and what Chrome says:
+     * brands "Chromium" + "Google Chrome" (no "Android WebView"), and per mode:
+     *  - mobile:  mobile ?1, platform Android, the device's real model and Android version
+     *  - desktop: mobile ?0, platform Linux x86 (what Chrome for Android sends for "Desktop site")
+     * With a custom user agent the hints are left to the WebView.
      */
     private fun applyUserAgentMetadata(desktop: Boolean, customUa: Boolean) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
         try {
             val settings = binding.webView.settings
-            if (!desktop) {
-                if (!customUa) WebSettingsCompat.setUserAgentMetadata(settings, UserAgentMetadata.Builder().build())
+            if (customUa && !desktop) {
+                WebSettingsCompat.setUserAgentMetadata(settings, UserAgentMetadata.Builder().build())
                 return
             }
-            WebSettingsCompat.setUserAgentMetadata(settings, UserAgentMetadata.Builder().build()) // back to stock first
-            val stock = WebSettingsCompat.getUserAgentMetadata(settings)
-            WebSettingsCompat.setUserAgentMetadata(settings, UserAgentMetadata.Builder(stock).setMobile(false).build())
+            val major = chromeFullVersion.substringBefore('.')
+            val brands = DesktopMode.brandList(major, chromeFullVersion).map { (name, maj, full) ->
+                UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand(name).setMajorVersion(maj).setFullVersion(full).build()
+            }
+            val builder = UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersion(chromeFullVersion)
+            if (desktop) {
+                builder.setMobile(false)
+                    .setPlatform("Linux")
+                    .setPlatformVersion("6.5.0")
+                    .setArchitecture("x86")
+                    .setBitness(64)
+                    .setModel("")
+            } else {
+                builder.setMobile(true)
+                    .setPlatform("Android")
+                    .setPlatformVersion(android.os.Build.VERSION.RELEASE + ".0.0")
+                    .setArchitecture("arm")
+                    .setBitness(64)
+                    .setModel(android.os.Build.MODEL)
+            }
+            WebSettingsCompat.setUserAgentMetadata(settings, builder.build())
         } catch (e: Throwable) {
             Log.w(TAG, "Could not set user agent client hints", e)
         }

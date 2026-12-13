@@ -18,16 +18,43 @@ object DesktopMode {
     fun chromeFullVersion(ua: String): String =
         Regex("""Chrome/(\d+(?:\.\d+)*)""").find(ua)?.groupValues?.get(1) ?: "124.0.0.0"
 
+    /** Chrome for Android, phone: the user agent Chrome sends (frozen OS/model fields, real Chrome major version). */
+    fun mobileUserAgent(stockUa: String): String {
+        val major = chromeFullVersion(stockUa).substringBefore('.')
+        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Mobile Safari/537.36"
+    }
+
+    /** Chrome for Android, "Desktop site": the user agent Chrome sends in that mode. */
+    fun userAgent(stockUa: String): String {
+        val major = chromeFullVersion(stockUa).substringBefore('.')
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+    }
+
     /**
-     * Desktop-site user agent: the stock WebView user agent with only the "Mobile" token removed (the same thing
-     * Chrome does for tablets), so sites serve their desktop layout.
-     * It deliberately does NOT claim "X11; Linux x86_64": the device's own JavaScript identity (navigator.platform
-     * "Linux armv8l", touch points, screen, GPU) is ARM Android, and Cloudflare's Turnstile compares all of it with
-     * the user agent. A fake x86 desktop identity is what made the check fail without ever showing "Verify you are
-     * human", while the untouched mobile identity passes.
+     * The brand list Chrome sends (sec-ch-ua / navigator.userAgentData.brands) for a major version: a GREASE brand
+     * plus "Chromium" and "Google Chrome", with spelling, version and position derived from the major version by
+     * Chrome's own algorithm. Returns (brand, majorVersion, fullVersion).
      */
-    fun userAgent(stockUa: String): String =
-        stockUa.replace(" Mobile Safari/", " Safari/").replace(" Mobile ", " ")
+    fun brandList(major: String, full: String): List<Triple<String, String, String>> {
+        val seed = major.toIntOrNull() ?: 0
+        val chars = listOf(" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_")
+        val versions = listOf("8", "99", "24")
+        val grease = Triple(
+            "Not" + chars[seed % chars.size] + "A" + chars[(seed + 1) % chars.size] + "Brand",
+            versions[seed % versions.size],
+            versions[seed % versions.size] + ".0.0.0"
+        )
+        val orders = listOf(
+            intArrayOf(0, 1, 2), intArrayOf(0, 2, 1), intArrayOf(1, 0, 2),
+            intArrayOf(1, 2, 0), intArrayOf(2, 0, 1), intArrayOf(2, 1, 0)
+        )
+        val order = orders[seed % orders.size]
+        val out = arrayOfNulls<Triple<String, String, String>>(3)
+        out[order[0]] = grease
+        out[order[1]] = Triple("Chromium", major, full)
+        out[order[2]] = Triple("Google Chrome", major, full)
+        return out.map { it!! }
+    }
 
     /**
      * Pins the layout viewport to 1024px in desktop mode.
