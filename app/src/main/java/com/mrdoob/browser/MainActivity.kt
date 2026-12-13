@@ -1578,38 +1578,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Client hints (sec-ch-ua-*, navigator.userAgentData) must say the same thing as the user agent string. In desktop
-     * mode WebView would otherwise send "Android WebView / mobile / Android" next to a desktop "X11; Linux" user agent,
-     * a mismatch that Cloudflare treats as a fake browser. Outside desktop mode the override is removed again.
+     * Client hints (sec-ch-ua-*, navigator.userAgentData) must say the same thing as the user agent string. The only
+     * thing desktop mode changes is "mobile" (?1 -> ?0), matching the user agent without "Mobile"; brands, platform
+     * (Android), architecture and model stay the WebView's real values so nothing contradicts the device.
+     * Outside desktop mode the override is removed again.
      */
     private fun applyUserAgentMetadata(desktop: Boolean, customUa: Boolean) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
         try {
+            val settings = binding.webView.settings
             if (!desktop) {
-                if (!customUa) {
-                    WebSettingsCompat.setUserAgentMetadata(binding.webView.settings, UserAgentMetadata.Builder().build())
-                }
+                if (!customUa) WebSettingsCompat.setUserAgentMetadata(settings, UserAgentMetadata.Builder().build())
                 return
             }
-            val major = chromeFullVersion.substringBefore('.')
-            fun brand(name: String, maj: String, full: String) = UserAgentMetadata.BrandVersion.Builder()
-                .setBrand(name).setMajorVersion(maj).setFullVersion(full).build()
-            val brands = listOf(
-                brand("Not.A/Brand", "99", "99.0.0.0"),
-                brand("Chromium", major, chromeFullVersion),
-                brand("Google Chrome", major, chromeFullVersion)
-            )
-            val metadata = UserAgentMetadata.Builder()
-                .setBrandVersionList(brands)
-                .setFullVersion(chromeFullVersion)
-                .setMobile(false)
-                .setPlatform("Linux")
-                .setPlatformVersion("6.5.0")
-                .setArchitecture("x86")
-                .setBitness(64)
-                .setModel("")
-                .build()
-            WebSettingsCompat.setUserAgentMetadata(binding.webView.settings, metadata)
+            WebSettingsCompat.setUserAgentMetadata(settings, UserAgentMetadata.Builder().build()) // back to stock first
+            val stock = WebSettingsCompat.getUserAgentMetadata(settings)
+            WebSettingsCompat.setUserAgentMetadata(settings, UserAgentMetadata.Builder(stock).setMobile(false).build())
         } catch (e: Throwable) {
             Log.w(TAG, "Could not set user agent client hints", e)
         }
