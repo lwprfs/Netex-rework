@@ -69,7 +69,8 @@ object DesktopMode {
      * It stays away from Cloudflare completely: on a full-page challenge ("Just a moment...") and on any page that
      * loads the Turnstile "Verify you are human" widget (a script or frame from challenges.cloudflare.com, or a
      * .cf-turnstile element, even one added long after the page loaded, as login pages do) it puts the page's own
-     * viewport back and stops watching. The widget must see the page exactly as a normal mobile load would.
+     * viewport back and stops watching. (Cloudflare's harmless /cdn-cgi/challenge-platform/scripts/jsd/ script that
+     * sits on most Cloudflare sites is NOT a challenge and must not switch desktop mode off.) The widget must see the page exactly as a normal mobile load would.
      */
     const val VIEWPORT_SCRIPT = """
 (function () {
@@ -84,7 +85,7 @@ object DesktopMode {
       if (/^(just a moment|attention required|checking your browser)/i.test(document.title || '')) return true;
       return !!document.querySelector(
         '#challenge-form, #challenge-running, #cf-challenge-running, #challenge-stage, ' +
-        'script[src*="/cdn-cgi/challenge-platform/"], ' + CF
+        'script[src*="/cdn-cgi/challenge-platform/h/"][src*="/orchestrate/"], ' + CF
       );
     } catch (e) { return false; }
   }
