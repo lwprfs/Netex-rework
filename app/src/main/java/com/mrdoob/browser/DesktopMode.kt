@@ -66,22 +66,25 @@ object DesktopMode {
 
     /**
      * Pins the layout viewport to 1024px in desktop mode.
-     * It must never touch a Cloudflare challenge page: editing the DOM of "Just a moment..." (and watching it with a
-     * MutationObserver) is what made the check fail without ever showing "Verify you are human". On such a page the
-     * script undoes its edit and stops.
+     * It stays away from Cloudflare completely: on a full-page challenge ("Just a moment...") and on any page that
+     * loads the Turnstile "Verify you are human" widget (a script or frame from challenges.cloudflare.com, or a
+     * .cf-turnstile element, even one added long after the page loaded, as login pages do) it puts the page's own
+     * viewport back and stops watching. The widget must see the page exactly as a normal mobile load would.
      */
     const val VIEWPORT_SCRIPT = """
 (function () {
   if (window !== window.top) return;
-  var created = null, original = null, done = false, mo = null;
+  var created = null, original = null, done = false, pinning = true, mo = null;
+  var CF = 'script[src*="challenges.cloudflare.com"], iframe[src*="challenges.cloudflare.com"], .cf-turnstile';
 
   function isChallenge() {
     try {
       if (location.search.indexOf('__cf_chl_') !== -1) return true;
-      if (window._cf_chl_opt) return true;
+      if (window._cf_chl_opt || window.turnstile) return true;
       if (/^(just a moment|attention required|checking your browser)/i.test(document.title || '')) return true;
       return !!document.querySelector(
-        '#challenge-form, #challenge-running, #cf-challenge-running, #challenge-stage, script[src*="/cdn-cgi/challenge-platform/"]'
+        '#challenge-form, #challenge-running, #cf-challenge-running, #challenge-stage, ' +
+        'script[src*="/cdn-cgi/challenge-platform/"], ' + CF
       );
     } catch (e) { return false; }
   }
@@ -99,9 +102,8 @@ object DesktopMode {
     } catch (e) {}
   }
 
-  function fix() {
-    if (done) return;
-    if (isChallenge()) { stop(true); return; }
+  function pin() {
+    if (done || !pinning) return;
     var m = document.querySelector('meta[name=viewport]');
     if (!m) {
       if (!document.head) return;
@@ -115,14 +117,28 @@ object DesktopMode {
     if (m.content !== 'width=1024') m.content = 'width=1024';
   }
 
-  fix();
-  if (done) return;
-  mo = new MutationObserver(fix);
-  mo.observe(document, { childList: true, subtree: true });
-  document.addEventListener('DOMContentLoaded', function () {
-    fix();
-    stop(false);
+  function hasCloudflare(records) {
+    for (var i = 0; i < records.length; i++) {
+      var added = records[i].addedNodes;
+      for (var j = 0; j < added.length; j++) {
+        var n = added[j];
+        if (n.nodeType !== 1) continue;
+        try { if ((n.matches && n.matches(CF)) || (n.querySelector && n.querySelector(CF))) return true; } catch (e) {}
+      }
+    }
+    return false;
+  }
+
+  if (isChallenge()) return;
+  pin();
+  mo = new MutationObserver(function (records) {
+    if (done) return;
+    if (hasCloudflare(records) || (pinning && isChallenge())) { stop(true); return; }
+    pin();
   });
+  mo.observe(document, { childList: true, subtree: true });
+  // After the page has been built the viewport is left alone; the observer only keeps watching for a late widget.
+  document.addEventListener('DOMContentLoaded', function () { pinning = false; });
 })();
 """
 }

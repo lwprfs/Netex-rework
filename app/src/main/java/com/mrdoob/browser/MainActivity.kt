@@ -454,7 +454,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
-                if (request.url.host == "challenges.cloudflare.com") allowCloudflareCookies()
+                if (isCloudflareChallengeHost(request.url.host)) {
+                    // Cloudflare's challenge traffic is never delayed, blocked, mocked or answered by the app: it goes
+                    // to the network untouched, exactly as a plain browser would send it. Only logging is kept.
+                    allowCloudflareCookies()
+                    RequestHeaders.remember(request)
+                    NavigationTracker.onIntercept(request)
+                    return null
+                }
                 RequestHeaders.remember(request)
                 NavigationTracker.onIntercept(request)
                 NavConfirm.blockedMainFrame(request)?.let { return it }
@@ -463,6 +470,9 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 if (cfCookiesOn && NavPolicy.hostOf(url) != cfCookieHost) restoreThirdPartyCookies()
+                // A site that has shown a Cloudflare challenge before gets third-party cookies from the very first
+                // request of the page, not only once the challenge frame has already started loading.
+                NavPolicy.hostOf(url)?.let { if (cfHostsPrefs.getBoolean(it, false)) allowCloudflareCookies(it) }
                 setLoading(true)
                 siteIcon = null
                 updateFavicon()
@@ -658,12 +668,25 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var cfCookiesOn = false
     @Volatile private var cfCookieHost: String? = null
 
-    private fun allowCloudflareCookies() {
+    private val cfHostsPrefs by lazy { getSharedPreferences("cf_challenge_hosts", MODE_PRIVATE) }
+
+    /** challenges.cloudflare.com and its sub-hosts (the widget also talks to names like x.challenges.cloudflare.com). */
+    private fun isCloudflareChallengeHost(host: String?): Boolean =
+        host != null && (host == "challenges.cloudflare.com" || host.endsWith(".challenges.cloudflare.com"))
+
+    /**
+     * Turns third-party cookies on for the page being solved. [pageUrl] is passed when the caller already
+     * knows the site (page start, on the UI thread: applied immediately); otherwise the current page is used.
+     * The site is remembered so that its next visit has the cookies on before the first challenge request.
+     */
+    private fun allowCloudflareCookies(pageUrl: String? = null) {
         if (cfCookiesOn || BrowserPrefs.thirdPartyCookies(this)) return
         cfCookiesOn = true
         runOnUiThread {
-            cfCookieHost = NavPolicy.hostOf(binding.webView.url)
+            val host = NavPolicy.hostOf(pageUrl ?: binding.webView.url)
+            cfCookieHost = host
             CookieManager.getInstance().setAcceptThirdPartyCookies(binding.webView, true)
+            if (host != null) cfHostsPrefs.edit().putBoolean(host, true).apply()
         }
     }
 
